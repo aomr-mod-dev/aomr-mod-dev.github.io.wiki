@@ -6,7 +6,9 @@ This is the (unofficial) wiki for [Age of Mythology: Retold](https://www.ageofem
 
 The first thing you'll need to do is set up your [development environment](TODO).
 
-After that, check out one of the [beginner's guides](TODO).
+After that, check out one of the [beginner's guides](https://github.com/aomr-mod-dev/aomr-mod-dev.github.io/wiki/Beginner's-Guides).
+
+Don't forget to join the [modding discord](https://discord.gg/th6UB4ZRhs). It's the best place to get your questions answered.
 
 # Advanced Guides
 
