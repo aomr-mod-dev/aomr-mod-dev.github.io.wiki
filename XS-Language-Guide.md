@@ -11,15 +11,17 @@ The game uses XS for three different things:
 
 All three can access many shared engine functions (notably, those prefixed `kb` and `xs`), but each can also access a specific subset of engine functions, prefixed with the two letters in the list above.
 
-The engine also defines many constants which can be freely used in scripts without needing to be defined. The exact set of these provided for each script type is slightly variable.
+The engine also defines many constants which can be freely used in scripts without needing to be defined. The exact set of these provided for each script type is slightly variable. See the Generate*Constants flags in the [dev guide](https://github.com/aomr-mod-dev/aomr-mod-dev.github.io/wiki/Development-Environment).
+
+Random map scripts run entirely during the loading screen of the map. Triggers and AI scripts run during the game.
 
 # Language
 
 ## Types
 
-* `int`: A 32-bit signed integer. That is, a whole number from `-2147483648` to `2147483647`. These values freely over/underflow if exceeded.
+* `int`: A 32-bit signed integer. That is, a whole number from `-2147483648` to `2147483647`. These values freely over/underflow if exceeded. Hexadecimal int literals, eg `0xFFFF`, are not supported.
 * `float`: A 32-bit floating point number. That is, a number that can have a non-integer value, like `1.23`. Think of them like scientific notation numbers (eg 6.21×10⁵), with around 7 decimal places of precision. These can take values between `±340282346638528859811704183484516925440.0`, but cannot represent all integers in this range.
-* `bool`: A boolean value. Can only be `true` or `false`. The negate operator `!x` isn't supported, so use `x == false` instead.
+* `bool`: A boolean value. Can only be `true` or `false`.
 * `vector`: A vector of 3 `float`s. Represents a position in 3D space, with an `x`, `y`, and `z` component. More details below.
 * `string`: Text, like "Hello World!". More details below.
 
@@ -39,9 +41,12 @@ int x = 123;
 ```
 
 * Variables are statically typed. That is, you have to declare their type when you create them, and their type never changes.
-* Variables are scoped within whatever block they're declared in. That is, you can't access variables outside the `{ ... }` they're created in.
+* Variables are scoped within whatever block they're declared in. That is, you can't access variables outside the `{ ... }` they're created in. A variable declared outside all `{ ... }` blocks is called a global variable, and is accessible throughout the script.
 * All variables need an initializer. You can't just write `int x;`.
 * Variables aren't allowed to alias other variables. That is, it's an error to declare a variable in an inner scope that has the same name as a variable in the outer scope.
+* Variables can be declared constant: `const int x = 123;`. Const variables can't be modified later. By convention, built in constants are prefixed with `c` (eg `cPi`).
+* Inside functions, variables can be declared static: `static int x = 123;`. Static variables retain their value between function calls rule activations. They essentially work like global variables.
+* Global variables can be declared external: `extern int x = 123;`. External variables are accessible from other scripts that [include](https://github.com/aomr-mod-dev/aomr-mod-dev.github.io/wiki/XS-Language-Guide#include) this script.
 
 ## Control Flow
 
@@ -92,27 +97,6 @@ switch (x) {
 
 There is no protection against infinite loops. An infinite loop in an AI or trigger script will typically cause the game simulation to "pause" but still permit moving around the map and interacting with the UI, much like a network drop in multiplayer.
 
-### Keywords
-
-As with some other languages, there are various keywords that modify variables' behaviour:
-
-```c++
-const int cVariable = 2;
-```
-Defines a constant variable. In XS, this means its value cannot ever be changed by any means. The engine prefixes all of these with a lowercase `c`.
-
-```c++
-extern const int cVariable = 2;
-```
-
-Variables defined outside functions prefixed with `extern` can be referenced when included from other files. Functions from other files are accessible without this keyword.
-
-```c++
-static int var = 2;
-```
-
-This is only valid inside a function or rule body. Variables defined as `static` will retain their value between function calls and rule activations.
-
 ## Functions
 
 The function syntax is mostly the same as C++, except that all args *must* be given a default value (with a few exceptions that we'll get to later).
@@ -126,6 +110,51 @@ int a = add(1, 2); // 3
 int b = add(1);    // 101
 int c = add();     // 110
 ```
+
+* Functions are lexically scoped. That means you can't call a function until after the point in the file where it's declared. Another way of thinking about this is that the compiler reads a script line-by-line, and will not search for a later definition of the function.
+* Functions may call themselves recursively, but be careful of infinite recursion. If your recursion depth goes past around 1000 nested calls, you'll get a stack overflow error and your game will crash.
+* Functions are always effectively extern. You can access them from other scripts without writing `extern`.
+* Lexical scoping is problematic if you want to write two mutually recursive functions (eg function A calls function B which calls function A again). XS doesn't have C-style forward declarations. Instead the way to solve this case is the `mutable` keyword.
+
+### Mutable Functions
+
+A function declared with the `mutable` keyword can be overwritten by another definition further along in the script source, or in a different script file. The later definition does _not_ need to use `mutable`. The two main use cases of this are function overrides, and mutual recursion.
+
+Function overrides allow built in functionality to be overridden by user scripts. For example, in random map scripts, the `applySuddenDeath` function is defined in a core library, and deletes all the settlements etc. During map generation, another part of the core libraries calls this function if sudden death mode is enabled. But this mode doesn't work for certain maps (eg Nomad), so `applySuddenDeath` is declared `mutable`, so that random map scripts can override it if the default behavior doesn't make sense:
+
+```c++
+// From nomad.xs:
+mutable void applySuddenDeath()
+{
+   // Override and do nothing here for Sudden Death.
+}
+```
+
+To implement mutually recursive functions, declare some of them mutable to break the reference cycles, then override them to fill in the real implementation:
+
+```c++
+mutable int recursiveB(int x = 0) { return 123; }
+mutable int recursiveC(int x = 0) { return 456; }
+
+int recursiveA(int x = 0) {
+  if (x <= 1) return x;
+  return recursiveB(x - 1) + recursiveC(x - 2);
+}
+
+int recursiveB(int x = 0) {
+  if (x <= 1) return x;
+  return recursiveC(x - 1) + recursiveA(x - 2);
+}
+
+int recursiveC(int x = 0) {
+  if (x <= 1) return x;
+  return recursiveA(x - 1) + recursiveB(x - 2);
+}
+```
+
+To be clear, you don't need to do this for a solitary recursive function, because the function is considered defined as soon as its declaration line has been read by the compiler, so it's available inside the function's body.
+
+### Function Notes
 
 There are some known bugs in the flow graph analysis:
 
@@ -148,52 +177,65 @@ bool isEven(int x = 0) {
 }
 ```
 
-Functions may call themselves recursively, but exceeding a certain amount of this crashes the game.
-
-The compiler reads a script line-by-line, and will throw an error if a function is not defined before the first attempt to call it. It will not search for a later definition of the function. 
-
-### Keywords
-
-A function declared with the `mutable` keyword can be overwritten by another definition further along in the script source. The later defintion does _not_ also need to use `mutable`. The later definition need not be in the same .xs file. This can be used to create "prototypes" or functions that call each other cyclically. 
-
 ## Operators
 
-XS supports the following:
+XS supports the usual operators:
 
-* `+` - also used for string concatenation
-* `-`
+* `+`: also used for string concatenation
+* `-`: subtract (`x - y`) or negate (`-x`)
 * `*`
-* `/`
-* `&&` - logical and
-* `||` - logical or
-* `%` - modulo
-* Logical ternary: `condition ? value if true : value if false`
-* `^` - bitwise xor
-* `|` - bitwise or
-* `&` - bitwise and
-* `<<` - bitshift left
-* `>>` - bitshift right
-<!-- the ! (logical not) seems to work sometimes... but is a bit quirky -->
+* `/`: for ints this rounds down to the nearest int
+* `%`: modulo, returns the remainder after integer division
+* `==`: Equality check, `x == y` returns true if `x` and `y` have the same value. Careful not to write `x = y`, which assign's `y`'s value to `x`.
+* `!=`: Not equal
+* `>`, `<`, `>=`, `<=`: Greater than, less than, greater than or equal, and less than or equal
+* `&&`: logical and
+* `||`: logical or
+* `!`: logical not (note: it has been reported that this operator isn't supported, but that bug appears to be fixed)
+* `&`: bitwise and
+* `|`: bitwise or
+* `^`: bitwise xor
+* `<<`: bitshift left
+* `>>`: bitshift right
+* Logical ternary: `condition ? value_if_true : value_if_false`
+
+There are assignment variants of most of these operators: `x *= 3;` is equivalent to `x = x * 3;`.
+
+There's also the increment and decrement operator: `x++;` is equivalent to `x += 1;`, and `x--;` is equivalent to `x -= 1;`. The prefix increment, `++x;`, is not supported.
+
+Bitwise not, `~x`, is not supported, but you can emulate it with `(x ^ -1)`.
 
 ## References
 
-Most variable types are handled by value:
+Most types are passed by value, which means a fresh copy of the value is made whenever you pass it to a function or store it in a variable:
 
 ```c++
 int a = 1;
 int b = a;
-a = 2;
-rmEchoInfo("" + b); // Outputs 1, as b copies the value of a, and so changing a afterwards does not affect b
+a = 2;  // b is still 1, because it copied a by value, so changing a afterwards does not affect b.
 ```
-<!-- TODO does the above hold for arrays? -->
 
 A function can be made to accept variables by reference, which allows them to modify the passed copy regardless of what they return:
+
 ```c++
-// When accepting an argument by reference, no default value is needed
-void AppendGameTime(ref int[] array)
-{
-    array.add(xsGetTime());
+// When accepting an argument by reference, no default value is needed (in fact it's an error to provide one).
+void tripleByRef(ref int x) {
+  x *= 3
 }
+
+void tripleByValue(int y = 0) {
+  y *= 3;
+}
+
+int a = 123;
+tripleByValue(a);
+// a is still 123 at this point, because its value was copied when it was passed to y.
+tripleByRef(a);
+// a is now 369, because it was passed to x by reference, so changes to x affected a.
+
+// You can only pass variables by reference. It's an error to try to pass a value to a ref argument.
+tripleByValue(42);  // Ok
+tripleByRef(42);    // ERROR
 ```
 
 ## Vectors
@@ -390,11 +432,22 @@ The paths are relative to the base folder of the script type. For instance, the 
 include "core/main.xs";
 ```
 
+Include guards are used so that a file is only included in the program once, even if there are multiple `include` statements referencing it. Include guards are written like this:
+
+```c++
+#if (defined(SOME_UNIQUE_NAME) == false)
+#define SOME_UNIQUE_NAME
+
+// File content
+
+#endif
+```
+
 This resolves to `Age of Mythology Retold/game/ai/core/main.xs`.
 
 ## Preprocessor conditionals
 
-XS supports certain preprocessor conditionals which are evaluated before compilation. These can be used to check against constant variables or create include guards. Notably, they are evaluated at compile time, and can be used to include or exclude any script lines:
+XS supports certain preprocessor conditionals which are evaluated before compilation. These can be used to check against constant variables or create include guards. Notably, they are evaluated before the script is compiled, and can be used to include or exclude any script lines:
 
 ```c++
 #if (cDifficultyCurrent == cDifficultyEasy)
@@ -414,13 +467,3 @@ group EasyRuleGroup
 group OtherRuleGroup
 #endif
 ```
-
-Include guards can be made like this:
-
-```c++
-#if (defined(SOME_SYMBOL) == false)
-#define SOME_SYMBOL
-// File content
-#endif
-```
-
