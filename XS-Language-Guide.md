@@ -20,7 +20,7 @@ Random map scripts run entirely during the loading screen of the map. Triggers a
 ## Types
 
 * `int`: A 32-bit signed integer. That is, a whole number from `-2147483648` to `2147483647`. These values freely over/underflow if exceeded. Hexadecimal int literals, eg `0xFFFF`, are not supported.
-* `float`: A 32-bit floating point number. That is, a number that can have a non-integer value, like `1.23`. Think of them like scientific notation numbers (eg 6.21×10⁵), with around 7 decimal places of precision. These can take values between `±340282346638528859811704183484516925440.0`, but cannot represent all integers in this range.
+* `float`: A 32-bit floating point number. That is, a number that can have a non-integer value, like `1.23`. Think of them like scientific notation numbers (eg 6.21×10⁵), with around 7 decimal places of precision. You can also write floats in scientific notation, like `6.21e5`.
 * `bool`: A boolean value. Can only be `true` or `false`.
 * `vector`: A vector of 3 `float`s. Represents a position in 3D space, with an `x`, `y`, and `z` component. More details below.
 * `string`: Text, like "Hello World!". More details below.
@@ -43,8 +43,9 @@ int x = 123;
 * Variables are statically typed. That is, you have to declare their type when you create them, and their type never changes.
 * Variables are scoped within whatever block they're declared in. That is, you can't access variables outside the `{ ... }` they're created in. A variable declared outside all `{ ... }` blocks is called a global variable, and is accessible throughout the script.
 * All variables need an initializer. You can't just write `int x;`.
+* Global variables must have constant initializers (same for class members, but we'll get to that later). For example initializing a global variable to `123` is ok, but initializing it to `someFunction(123)` is not ok. Variables inside functions or rules can have non-const initializers.
 * Variables aren't allowed to alias other variables. That is, it's an error to declare a variable in an inner scope that has the same name as a variable in the outer scope.
-* Variables can be declared constant: `const int x = 123;`. Const variables can't be modified later. By convention, built in constants are prefixed with `c` (eg `cPi`).
+* Variables can be declared constant: `const int x = 123;`. Const variables can't be modified later. By convention, built in constants are prefixed with `c` (eg `cPi`). Const variables need const initializers, just like globals (for this reason, and the fact that XS's constness is shallow, it's a bit pointless and dangerous to make a const array or class variable).
 * Inside functions, variables can be declared static: `static int x = 123;`. Static variables retain their value between function calls rule activations. They essentially work like global variables.
 * Global variables can be declared external: `extern int x = 123;`. External variables are accessible from other scripts that [include](https://github.com/aomr-mod-dev/aomr-mod-dev.github.io/wiki/XS-Language-Guide#include) this script.
 
@@ -154,7 +155,7 @@ int recursiveC(int x = 0) {
 
 To be clear, you don't need to do this for a solitary recursive function, because the function is considered defined as soon as its declaration line has been read by the compiler, so it's available inside the function's body.
 
-### Function Notes
+### Function Gotchas
 
 There are some known bugs in the flow graph analysis:
 
@@ -240,90 +241,102 @@ tripleByRef(42);    // ERROR
 
 ## Vectors
 
-Vectors are a collection of 3 `float`s. The components can be referenced using `.x`, `.y` and `.z` respectively.
+Vectors are a collection of 3 `float`s. The components of a vector, `v`, can be referenced using `v.x`, `v.y` and `v.z` respectively.
 
-These are most commonly used as position vectors in the game's 3D space. In Age of Mythology, Y is used as the vertical axis. It can quite frequently be ignored as most objects manage their own height and much of the game's functionality (eg movement and attack range) does not respect the Y axis at all. With the map at default rotation, the bottom corner of the map is the coordinate system origin, heading "northeast" is the X axis, and heading "northwest" is the Z axis.
+These are most commonly used as position vectors in the game's 3D space. In Age of Mythology, Y is used as the vertical axis. It can quite frequently be ignored as most objects manage their own height and much of the game's functionality (eg movement and attack range) does not respect the Y axis at all. With the map at default rotation, the bottom corner of the map is the coordinate system origin, heading "northeast" is the +X axis, and heading "northwest" is the +Z axis. Note that this means all negative vectors are off the bottom edges of the map.
 
 The engine defines the following constants, which can be useful default values for function arguments:
 ```c++
 const vector cInvalidVector = vector(-1.0, -1.0, -1.0);
-const vector cOriginVector = vector(0.0, 0.0 ,0.0);
-const vector cXAxisVector= vector(1.0, 0.0, 0.0);
-const vector cYAxisVector= vector(0.0, 1.0, 0.0);
-const vector cZAxisVector= vector(0.0, 0.0, 1.0);
+const vector cOriginVector = vector(0.0, 0.0, 0.0);
+const vector cXAxisVector = vector(1.0, 0.0, 0.0);
+const vector cYAxisVector = vector(0.0, 1.0, 0.0);
+const vector cZAxisVector = vector(0.0, 0.0, 1.0);
 ```
 
-Certain other functions can be accessed with `.` as if they were class methods.
+While all negative vectors are off the edge of the map, so it's usually safe to define (-1, -1, -1) as the "invalid vector", it's very common when doing vector math to have negative vectors during your calculations. But as long as you're not passing such vectors to functions that check for `cInvalidVector`, there's no harm in treating (-1, -1, -1) as an ordinary vector. Besides, most vector math you'll need to do in XS scripts is 2D, so you can just set the y component to 0, and avoid `cInvalidVector` entirely.
+
+Vectors support most of the arithmetic operators, eg `u + v`. The `xs` functions contain many utilites for vector math, so check the documentation. Some of these functions can be accessed with `.` as if they were class methods.
 <!-- TODO: which? -->
 
 ## Strings
 
+* Strings can be built from literals, `"Hello"`, or by concatenation, `"Hello " + "World"` -> `"Hello World"`.
+* Other types will be implicitly converted to strings during concatenation if possible, `"Hello " + 123` -> `"Hello 123"`. Ints, floats, bools, and vectors can all be implicitly converted. Arrays and classes cannot.
+* The max string length allowed by the engine is 255 characters.
+* String comparison is *case insensitive*. `"Hello" == 'hello'` returns `true`.
+* You can find a string's length using `xsStringLength(s)`, and there are a bunch of other string utilities in the `xs` functions.
+* You can get a character from a string using `xsStringCharAt(s, i)`, but there's no `char` type, so this returns another string. Like array indexes, the string indexes start at 0 and o up to length - 1. If you ask for a char outside that range you'll get an empty string back.
+
 ## Floats
+
+32 bit floats can take values between about ±3.4×10³⁸. Since they only have about 7 decimals of precision, they cannot represent all integers in this range. They can exactly represent all ints up to ±2²⁴, or around 16 million.
 
 <!-- TODO: what exactly causes these? some of them get output as eg "-nan(ind)" - doing undefined operations with eg pow and log may be able to produce these -->
 
-Floats can also take take the special values:
+Floats can also take take the special values, but you can't directly write these in your source code as literals:
 * `inf`
 * `-inf`
 * `nan`
 * `-nan`
 
-These values do not seem to be very useful but can be returned from performing mathematical operations with undefined results.
-
-<!-- TODO it might be useful to note what the largest integer that can be represented exactly is -->
+These values do not seem to be very useful but can be returned from performing mathematical operations with undefined results, like `sqrt(-1)`. Interestingly, dividing a float by 0 doesn't give `inf` or `nan`, but `cMaxFloat` which is about `3.4×10³⁸` (even `-1.0 / 0.0` and `0.0 / 0.0` give this result (incidentally, for ints these all return 134217727 or 2²⁷-1)).
 
 ## Arrays
 
-If not contained inside a function or rule body, an array must be defined as:
+An array is an ordered list of objects stored consecutively in memory. Like most languages, arrays in XS use 0-based indexing, which means the first element of the array is at index 0, and the last one is at length - 1. A typical array variable declaration looks like this:
+
 ```c++
-type[] var = default;
-```
-Before it can be used, an array declared this way must be initialised:
-```c++
-var = new type(arraySize, defaultValue);
+int[] myArray = new int(0, 0);
 ```
 
-Inside a function or rule body, the first step can be skipped:
+`int[]` means "array of ints" (just add `[]` to the element type), and `new int(0, 0)` creates the array. The first arg of the constructor is the initial size of the array (so in this case it's creating an empty array), and the second arg is the initial value all the elements should have (for non-empty arrays). So `new int(3, 7)` creates an array containing `[7, 7, 7]`. For arrays of classes you only specify the size (the values are always initialized to the special `default` value), but arrays of classes get their own section below. There's no array literal syntax in XS.
+
+A declaration like that only works inside a function or rule body. If you're declaring a global variable or a class member, you have to initialize them to a special value, `default`. The reason for this is that global variables and class members must have const initializers, and `new int(0, 0)` is not const (since it returns a different array each time).
+
+```c++
+int[] myArray = default;
 ```
-void function()
-{
-   int[] array = new int(10, 0); // an array of 10 ints, all of which are initialised to 0
-}
+
+Before it can be used, an array declared this way *must* be initialised (eg, initialize global variables at the start of your program):
+
+```c++
+myArray = new int(0, 0);
 ```
+
+*WARNING:* `default` is actually an internal global array that's empty. Nothing is stopping you from adding to that array. This leads to very common bug where every global or class member array variable you forget to initialize is pointing to *the same default array*. This causes all sorts of confusing results, as every change to any of these variables affects all of them. So it's critical to initialize all your global or class member array variables to `new ...`.
+
+Arrays in XS are growable. You can add elements to them using `array.add(value)`. You can query the array's size using `array.size()`.
 
 Some usage:
+
 ```c++
-int[] array = new int(10, 0);
-// Array items are accessed with []
-// XS arrays are zero indexed - the first element is index 0
-// As it has 10 elements, the last element is index 9
-rmEchoInfo("" + array[0]);
-
-// Append a new number to the end of the array
-// This changes the array's size to 11
+int[] array = new int(0, 0);
 array.add(50);
+array.add(100);
+array.add(150);
 
-// Loop over all items and output them
-for (int i=0; i<array.size(); i++)
-{
-    rmEchoInfo("" + array[i]); // Outputs "0" ten times, then "50"
+a[1] = 1000;  // Overwriting the 100.
+
+// Loop over all items and output them.
+for (int i = 0; i < array.size(); i++) {
+  rmEchoInfo("" + array[i]);  // Outputs "50", then "1000", then "150".
 }
 ```
 
-Negative indexes or indexes the beyond array's current size (index < 0 or index >= array.size) are illegal and will not return anything useful.
+Negative indexes or indexes the beyond array's current size (index < 0 or index >= `array.size()`) are will throw a runtime error in debug mode, and return a default value when the debugger isn't enabled.
 
 Arrays have the following functions:
 
 * `int array.add(type value)` - Appends `value` to the end of `array`. Increases the array's size by 1. Returns the index at which the element was added.
 * `int array.size()` - Returns the size of the array - due to being zero-indexed the highest index is (size-1).
 * `void array.resize(int newSize, type initialValue)` - Change the size of an array. If `newSize` is smaller than its current size, values beyond the new end of the array are removed. If `newSize` is larger than its current size, new empty elements are filled with `initialValue`. `initialValue` is not supported for arrays of classes.
-* `int array.find(type value)` - Return the index of the first occurence of `value` in the array, or -1 if not found. Not valid for arrays of classes.
+* `int array.find(type value)` - Return the index of the first occurrence of `value` in the array, or -1 if not found. Not valid for arrays of classes.
 * `int array.uniqueAdd(type value)` - Appends `value` to the end of `array` but only if the array did not contain this value already. Returns the index at which the element was added, or the index of the already existing `value` if one was found. Not valid for arrays of classes.
-* `void array.insert(int index, type value)`
-* `void array.removeIndex(int index)`
-* `void array.removeValue(type value)` - Not valid for classes.
-* `void array.clear()`
-
+* `void array.insert(int index, type value)` - Inserts `value` at `index`, shifting all the elements that were at index to size-1 one slot to the right.
+* `void array.removeIndex(int index)` - Removes the element at `index`, preserving the order of the other elements by shifting all the elements after `index` one slot to the left.
+* `void array.removeValue(type value)` - Removed the *first* occurrence of `value` from the array, preserving order like `removeIndex`. Not valid for classes.
+* `void array.clear()` - Empties out the array, leaving it with a size of 0.
 
 ## Classes
 
