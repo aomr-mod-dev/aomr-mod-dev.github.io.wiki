@@ -326,6 +326,23 @@ for (int i = 0; i < array.size(); i++) {
 
 Negative indexes or indexes the beyond array's current size (index < 0 or index >= `array.size()`) are will throw a runtime error in debug mode, and return a default value when the debugger isn't enabled.
 
+Passing an array to a function argument will make a copy of the array. This can be confusing if you have experience with other languages, since most languages pass arrays by reference, and is inefficient for large arrays. So if you're writing a function that takes an array, it's generally best to declare it as reference arg. If you need to take an array argument by value, you must give it a default value of `default`.
+
+```c++
+void arrayByValue(int[] b = default) {
+  b[0] = 123;
+}
+
+void arrayByReference(ref int[] c) {
+  c[1] = 456;
+}
+
+
+int[] a = new int(2, 0);  // [0, 0]
+arrayByValue(a);          // [0, 0] because b is a *copy* of a
+arrayByReference(a);      // [0, 456] because c is the *same array* as a
+```
+
 Arrays have the following functions:
 
 * `int array.add(type value)` - Appends `value` to the end of `array`. Increases the array's size by 1. Returns the index at which the element was added.
@@ -343,37 +360,66 @@ Arrays have the following functions:
 An example of a class definition:
 
 ```c++
+class ExampleClass {
+  // Variables declared in the class are called fields or members.
+  int classVar = 999;
+  int[] classArray = default;
+  bool initialised = false;
 
-class ExampleClass
-{
- int classVar = 1;
- int[] classArray = default;
- bool initialised = false;
- void classMethod()
- {
-     if (initialised == false)
-     {
-         initialised = true;
-         classArray = new int(0, 0);
-     }
-     rmEchoInfo("" + classArray.size());
+  void classMethod() {
+    if (initialised == false) {
+      initialised = true;
+      classArray = new int(0, 0);
+    }
+    rmEchoInfo("" + classArray.size());
  }
 };
-// Unlike functions and rules, classes expect a ; after their closing brace
+// Unlike functions and rules, classes expect a ; after their closing brace.
+// This is probably a holdover from C/C++.
 
-void UseExampleClass()
-{
+void useExampleClass() {
   ExampleClass example;
   example.classMethod(); // outputs 0
   example.classArray.add(5);
   example.classMethod(); // outputs 1
 }
-
 ```
 
-XS classes do not support constructors.
+XS classes do not support constructors, since the fields of the class are always initialized to the default values you specify when you declare the field (this default initialization is sometimes called the default constructor). This can be problematic for arrays, which must have a default value of `default`, but must be initialized to a real array before you use them. So it's generally a good idea to have an `init()` method that the user must call immediately after they instantiate the class, or to use the lazy initialization pattern shown in `classMethod` above.
+
+XS classes are pass by value. Again this can be confusing if you're coming from another language, where they're typically pass by reference. Classes don't support inheritance either, so they're probably more accurately thought of as structs (if you're familiar with the class/struct distinction in some languages).
+
+When passing a class to a function, you don't need to give the arg a default value. The arg is implicitly optional, and will use the default initializer.
+
+```c++
+void classByValue(ExampleClass e) {
+  e.classVar = 123;
+  rmEchoInfo("" + e.classVar);
+}
+
+void classByReference(ref ExampleClass f) {
+  f.classVar = 456;
+  rmEchoInfo("" + f.classVar);
+}
+
+void useExampleClass() {
+  ExampleClass example;
+  rmEchoInfo("" + example.classVar);  // Outputs 999
+  classByValue(example);              // Outputs 123
+  rmEchoInfo("" + example.classVar);  // Outputs 999 because e is a *copy* of example
+  classByReference(example);          // Outputs 456
+  rmEchoInfo("" + example.classVar);  // Outputs 456 because f is the *same instance* as example
+  classByValue();                     // Outputs 123
+}
+```
 
 ## Arrays of Classes
+
+Arrays of classes generally work like any other array, with a few quirks:
+
+- The array constructor only has one arg, the length, since all the elements will be default initialized: `new ExampleClass(0)`
+- `array[index].classMethod();` is not supported (it's a syntax error). You must load the class from the array before accessing its fields and methods: `ExampleClass e = array[index];` then `e.classMethod();`.
+- Since classes are pass by value, if you want to modify one of the classes in the array, you must read it, modify it, then write it: `ExampleClass e = array[index];` then `e.classVar = 789;` then `array[index] = e;`.
 
 ## Lambdas/Function Pointers
 
